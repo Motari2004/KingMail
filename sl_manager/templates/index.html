@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KingMail</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --card2:#1e222b; --border:#2a2f3a; --text:#e6e8ee; --muted:#8a93a6; --accent:#4f8cff; --ok:#2ecc71; --warn:#f39c12; --danger:#e74c3c; }
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 80px}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
+  .logo{font-size:22px;font-weight:700}.logo span{color:var(--accent)}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,select{background:var(--card2);border:1px solid var(--border);color:var(--text);padding:9px 12px;border-radius:8px;font-size:13px;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  button{background:var(--accent);color:#fff;border:none;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+  button:hover{opacity:.85}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
+  button.small{padding:5px 9px;font-size:11px;border-radius:6px}
+  button.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+  button.danger:hover{background:var(--danger);color:#fff}
+  .flash{padding:11px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.35)}
+  .flash.err{background:rgba(231,76,60,.12);border-color:rgba(231,76,60,.4)}
+  .alias{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--card2);margin-bottom:8px;flex-wrap:wrap}
+  .email{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
+  .meta{color:var(--muted);font-size:11px;margin-top:3px}
+  .badge{font-size:10px;padding:1px 7px;border-radius:99px;margin-left:6px}
+  .badge.on{background:rgba(46,204,113,.15);color:var(--ok)}
+  .badge.off{background:rgba(243,156,18,.15);color:var(--warn)}
+  .actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--card2);border:1px solid var(--border);padding:9px 16px;border-radius:8px;font-size:12px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .section-title{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">King<span>Mail</span></div>
+    <div style="color:var(--muted);font-size:13px">{{ aliases|length }} aliases</div>
+  </header>
+
+  <!-- ACCOUNT SWITCHER START -->
+  <div id="account-switcher" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding:0 4px">
+    <div style="display:flex;align-items:center;gap:6px">
+      <span style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Account</span>
+      <select id="acct-select"
+              style="background:var(--card2);border:1px solid var(--border);color:var(--text);
+                     padding:6px 10px;border-radius:6px;font-size:12px;min-width:140px">
+        {% for name in accounts %}
+          <option value="{{ name }}" {% if name == active %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="meta" style="font-size:11px;color:var(--muted)">
+      Active: <strong>{{ active or 'none' }}</strong> · {{ aliases|length }} alias(es)
+    </div>
+  </div>
+  <script>
+    document.getElementById('acct-select').addEventListener('change', function () {
+      window.location.href = '/switch/' + encodeURIComponent(this.value);
+    });
+  </script>
+  <!-- ACCOUNT SWITCHER END -->
+
+  {% for msg in get_flashed_messages() %}
+    <div class="flash {{ 'err' if 'Error' in msg else '' }}">{{ msg }}</div>
+  {% endfor %}
+  {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+
+  <!-- Accounts management -->
+  <div class="panel">
+    <div class="section-title">Accounts</div>
+    <form action="{{ url_for('add_account') }}" method="post" class="row" style="margin-bottom:10px">
+      <input name="name" placeholder="Account name" style="width:180px">
+      <input name="key" placeholder="SimpleLogin API key" style="flex:1" type="password" autocomplete="off">
+      <button type="submit">+ Add Account</button>
+    </form>
+    {% if accounts %}
+      {% for name in accounts %}
+      <div class="alias" style="margin-bottom:6px">
+        <div class="email">{{ name }}{% if name == active %}<span class="badge on">active</span>{% endif %}</div>
+        <div class="actions">
+          {% if name != active %}
+          <form action="{{ url_for('switch_account', name=name) }}" method="post" style="display:inline">
+            <button class="ghost small" type="submit">Switch</button>
+          </form>
+          {% endif %}
+          <form action="{{ url_for('delete_account', name=name) }}" method="post" style="display:inline"
+                onsubmit="return confirm('Delete account {{ name }}?')">
+            <button class="danger small" type="submit">Delete</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="meta">No accounts yet. Add one above.</div>
+    {% endif %}
+  </div>
+
+  <!-- Create Random -->
+  <div class="panel">
+    <div class="section-title">Create Random Alias</div>
+    <form action="{{ url_for('create_random') }}" method="post" class="row">
+      <input name="note" placeholder="Note (optional)" style="flex:1">
+      <button type="submit">+ Random</button>
+    </form>
+  </div>
+
+  <!-- Create Custom -->
+  {% if mailboxes %}
+  <div class="panel">
+    <div class="section-title">Create Custom Alias</div>
+    <form action="{{ url_for('create_custom') }}" method="post" class="row">
+      <input name="prefix" placeholder="prefix" style="width:140px">
+      <select name="mailbox_id" style="width:200px">
+        {% for m in mailboxes %}
+        <option value="{{ m.id }}">{{ m.email }}</option>
+        {% endfor %}
+      </select>
+      <input name="note" placeholder="Note (optional)" style="flex:1">
+      <button type="submit">+ Custom</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Alias List -->
+  {% if aliases %}
+  <div class="panel">
+    <div class="section-title">Your Aliases</div>
+    {% for a in aliases %}
+    <div class="alias">
+      <div style="min-width:0">
+        <div class="email">
+          {{ a.email }}
+          {% if a.enabled %}<span class="badge on">active</span>{% else %}<span class="badge off">disabled</span>{% endif %}
+        </div>
+        <div class="meta">
+          {{ a.note or 'no note' }}
+          {% if a.created_at %} · {{ a.created_at[:10] }}{% endif %}
+          {% if a.nb_forward %} · {{ a.nb_forward }} forwarded{% endif %}
+        </div>
+      </div>
+      <div class="actions">
+        <button class="ghost small" onclick="copyText('{{ a.email }}')">Copy</button>
+        <button class="ghost small js-edit"
+                data-id="{{ a.id }}"
+                data-note="{{ a.note or '' }}"
+                data-name="{{ a.name or '' }}">Edit</button>
+        <form action="{{ url_for('toggle_alias', alias_id=a.id) }}" method="post" style="display:inline">
+          <button class="ghost small" type="submit">{{ 'Disable' if a.enabled else 'Enable' }}</button>
+        </form>
+        <form action="{{ url_for('delete_alias', alias_id=a.id) }}" method="post" style="display:inline"
+              onsubmit="return confirm('Delete {{ a.email }}?')">
+          <button class="danger small" type="submit">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="panel" style="text-align:center;color:var(--muted);padding:40px">No aliases yet.</div>
+  {% endif %}
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  function copyText(t) {
+    navigator.clipboard.writeText(t)
+      .then(() => toast('Copied: ' + t))
+      .catch(() => toast('Copy failed'));
+  }
+
+  let timer;
+  function toast(m) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = m;
+    el.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(() => el.classList.remove('show'), 2000);
+  }
+
+  document.addEventListener('click', function (e) {
+    const btn = e.target.closest('.js-edit');
+    if (!btn) return;
+    e.preventDefault();
+
+    const id = btn.dataset.id;
+    const newNote = prompt('Note:', btn.dataset.note || '');
+    if (newNote === null) return;
+
+    const f = document.createElement('form');
+    f.method = 'POST';
+    f.action = '/update/' + id;
+    for (const [k, v] of [['note', newNote]]) {
+      const i = document.createElement('input');
+      i.type = 'hidden';
+      i.name = k;
+      i.value = v;
+      f.appendChild(i);
+    }
+    document.body.appendChild(f);
+    f.submit();
+  });
+</script>
+</body>
+</html>
