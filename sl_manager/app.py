@@ -17,9 +17,6 @@ app.secret_key = os.environ.get("FLASK_SECRET") or secrets.token_hex(32)
 PORT = int(os.environ.get("PORT", "10000"))
 BASE = "https://app.simplelogin.io/api"
 
-# ---------------------------------------------------------------------------
-# Neon PostgreSQL account store
-# ---------------------------------------------------------------------------
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 
@@ -43,17 +40,19 @@ def init_db():
         conn.commit()
 
 
-def _load_accounts():
+def load_accounts():
+    """Always read fresh from Neon. No global cache."""
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT name, key FROM accounts ORDER BY name")
-                return [dict(row) for row in cur.fetchall()]
-    except Exception:
+                return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        print(f"[KingMail] load_accounts failed: {e}")
         return []
 
 
-def _upsert_account(name, key):
+def upsert_account(name, key):
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -66,38 +65,24 @@ def _upsert_account(name, key):
         conn.commit()
 
 
-def _delete_account(name):
+def delete_account_db(name):
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM accounts WHERE name = %s", (name,))
         conn.commit()
 
 
-def reload_accounts():
-    global ACCOUNTS
-    ACCOUNTS = _load_accounts()
-    return ACCOUNTS
-
-
-# Initialize the table and load accounts at import time.
-try:
-    init_db()
-except Exception as _e:
-    print(f"[KingMail] init_db skipped: {_e}")
-
-ACCOUNTS = _load_accounts()
-
-
 def active_account():
-    if not ACCOUNTS:
+    accounts = load_accounts()
+    if not accounts:
         raise RuntimeError(
             "No accounts configured. Add one from the Accounts panel in the dashboard."
         )
     name = session.get("active_account")
-    for acc in ACCOUNTS:
+    for acc in accounts:
         if acc["name"] == name:
             return acc
-    return ACCOUNTS[0]
+    return accounts[0]
 
 
 def headers():
@@ -160,7 +145,7 @@ def fetch_all_aliases():
 
 
 # ---------------------------------------------------------------------------
-# Account management routes
+# Routes
 # ---------------------------------------------------------------------------
 @app.route("/accounts/add", methods=["POST"])
 def add_account():
@@ -170,8 +155,7 @@ def add_account():
         flash("Error: account name and API key are required")
         return redirect(url_for("index"))
     try:
-        _upsert_account(name, key)
-        reload_accounts()
+        upsert_account(name, key)
         session["active_account"] = name
         flash(f"Account saved: {name}")
     except Exception as e:
@@ -182,8 +166,7 @@ def add_account():
 @app.route("/accounts/delete/<name>", methods=["POST"])
 def delete_account(name):
     try:
-        _delete_account(name)
-        reload_accounts()
+        delete_account_db(name)
         if session.get("active_account") == name:
             session.pop("active_account", None)
         flash(f"Account deleted: {name}")
@@ -194,7 +177,8 @@ def delete_account(name):
 
 @app.route("/switch/<name>", methods=["GET", "POST"])
 def switch_account(name):
-    if any(a["name"] == name for a in ACCOUNTS):
+    accounts = load_accounts()
+    if any(a["name"] == name for a in accounts):
         session["active_account"] = name
         flash(f"Switched to account: {name}")
     else:
@@ -202,9 +186,6 @@ def switch_account(name):
     return redirect(url_for("index"))
 
 
-# ---------------------------------------------------------------------------
-# Dashboard
-# ---------------------------------------------------------------------------
 @app.route("/")
 def index():
     error = None
@@ -214,13 +195,20 @@ def index():
         mailboxes = api_get("/v2/mailboxes").get("mailboxes", [])
     except Exception as e:
         error = str(e)
+
+    accounts = load_accounts()
+    active = None
+    if accounts:
+        name = session.get("active_account")
+        active = name if any(a["name"] == name for a in accounts) else accounts[0]["name"]
+
     return render_template(
         "index.html",
         aliases=aliases,
         mailboxes=mailboxes,
         error=error,
-        accounts=[a["name"] for a in ACCOUNTS],
-        active=active_account()["name"] if ACCOUNTS else None,
+        accounts=[a["name"] for a in accounts],
+        active=active,
     )
 
 
