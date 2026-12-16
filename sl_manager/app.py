@@ -6,7 +6,7 @@ from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    flash, jsonify, session
+    flash, jsonify, session, send_from_directory
 )
 
 load_dotenv()
@@ -147,6 +147,15 @@ def fetch_all_aliases():
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(
+        os.path.join(app.root_path, "static"),
+        "favicon.svg",
+        mimetype="image/svg+xml",
+    )
+
+
 @app.route("/accounts/add", methods=["POST"])
 def add_account():
     name = request.form.get("name", "").strip()
